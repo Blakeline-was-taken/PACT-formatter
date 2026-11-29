@@ -122,6 +122,12 @@ SUBSECTION_FIELDS = {
             "cell_sigil_small_max_height": 150,
             "cell_sigil_medium_max_height": 200,
         },
+        "Conduit": {
+            "conduit_sigil_top_displacement": 0,
+            "conduit_sigil_bottom_displacement": 0,
+            "conduit_sigil_small_max_height": 150,
+            "conduit_sigil_medium_max_height": 200,
+        },
         "Latch": {
             "latch_sigil_top_displacement": 0,
             "latch_sigil_bottom_displacement": 0,

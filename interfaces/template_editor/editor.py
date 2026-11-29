@@ -66,6 +66,7 @@ _SUBSECTION_TOOLTIPS = {
     "Gems": "Adjust spacing between gem-cost icons.",
     "Asterisk": "Adjust spacing between asterisk-cost icons.",
     "Cell": "Position sigils displayed in cell conditionals and set size thresholds.",
+    "Conduit": "Position sigils displayed in conduit conditionals and set size thresholds.",
     "Latch": "Position latch sigils and heads, and set sigil size thresholds.",
     "Arcane": "Position arcane dividers and edit their label, font, and colors.",
     "Tribal": "Position tribal dividers and edit their label, font, and colors.",
@@ -978,6 +979,7 @@ class TemplateEditor(QWidget):
         elif section == "Sigil Conditional":
             sample_sigil = {
                 "Cell": "CELL_Template, Template",
+                "Conduit": "CONDUIT_Template, Template",
                 "Latch": "LATCH_Template, Template",
                 "Arcane": "Template, RAINBOW, Template",
                 "Tribal": "Template, TRIBAL, Template",

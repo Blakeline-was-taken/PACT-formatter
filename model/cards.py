@@ -664,6 +664,36 @@ class CellConditional(SigilConditional):
         return None
 
 
+class ConduitConditional(SigilConditional):
+
+    def __init__(self, config, sigil):
+        super().__init__(
+            sigil,
+            top_displacement = config["conduit_sigil_top_displacement"],
+            bottom_displacement = config["conduit_sigil_bottom_displacement"]
+        )
+
+    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
+        sigil_img = self.sigil.getImage(shortened_format=use_shortened_format, config=config, color_map=color_map)
+        if sigil_img.height < config["conduit_sigil_small_max_height"]:
+            patch_image = get_card_asset("conduit", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
+        elif sigil_img.height < config["conduit_sigil_medium_max_height"]:
+            patch_image = get_card_asset("conduit3", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
+        else:
+            patch_image = get_card_asset("conduit4", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
+        return paste_sigil(patch_image, sigil_img, (config["sigil_left_border"], (patch_image.height - sigil_img.height) // 2 + 3))
+
+    @classmethod
+    def handle_sigil_entry(cls, config, sigil_entry: str):
+        if "_" not in sigil_entry:
+            return None
+        sigil = sigil_entry.split("_")
+        if sigil[0].lower() == "conduit":
+            if sigil[1] in sigils.SIGILS:
+                return ConduitConditional(config, sigils.SIGILS[sigil[1]].copy())
+        return None
+
+
 class LatcherConditional(SigilConditional):
 
     def __init__(self, config, sigil):
@@ -774,7 +804,6 @@ class ArcaneConditional(SigilConditional):
 
     def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
         patch_image = get_card_asset("arcane", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
-        draw = ImageDraw.Draw(patch_image)
         font = ImageFont.truetype(_font_path(config), config["arcane_font_size"])
         text = config["arcane_text"]
         text_width = measure_rich_text(text, font, color_map["arcane_light_color"], color_map, config)
@@ -800,7 +829,6 @@ class TribalConditional(SigilConditional):
 
     def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
         patch_image = get_card_asset("tribal", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
-        draw = ImageDraw.Draw(patch_image)
         font = ImageFont.truetype(_font_path(config), config["tribal_font_size"])
         text = config["tribal_text"]
         text_width = measure_rich_text(text, font, color_map["tribal_light_color"], color_map, config)

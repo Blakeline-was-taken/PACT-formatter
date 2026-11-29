@@ -287,7 +287,7 @@ class SigilTraitEditor(QWidget):
         preview_layout = QHBoxLayout(self.preview_bar)
         preview_layout.setContentsMargins(0, 0, 0, 0)
         self.preview_condition = NoWheelComboBox()
-        self.preview_condition.addItems(["None", "Cell", "Latch", "Hint", "Gemified", "Tribal", "Rainbow"])
+        self.preview_condition.addItems(["None", "Cell", "Conduit", "Latch", "Hint", "Gemified", "Tribal", "Rainbow"])
         self.preview_condition.setCurrentText("None")
         self.preview_condition.setToolTip("Choose a conditional style for the sample sigil preview.")
         self.preview_condition.currentTextChanged.connect(self._condition_changed)
@@ -530,7 +530,7 @@ class SigilTraitEditor(QWidget):
             conditional = self.preview_condition.currentText()
             if conditional in ("Tribal", "Rainbow"):
                 current = [conditional.upper(), name]
-            elif conditional in ("Cell", "Latch", "Hint"):
+            elif conditional in ("Cell", "Conduit", "Latch", "Hint"):
                 current = [f"{conditional}_{name}"]
             elif conditional == "Gemified":
                 current = [self.preview_gems.value(name)]
