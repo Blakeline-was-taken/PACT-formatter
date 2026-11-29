@@ -58,7 +58,7 @@ class SigilRow(DraggableRow):
         self.label.setToolTip("Sigil name.")
         self.label.textChanged.connect(self.changed)
         self.conditional = NoWheelComboBox()
-        self.conditional.addItems(["None", "Cell", "Latch", "Hint", "Gemified"])
+        self.conditional.addItems(["None", "Cell", "Conduit", "Latch", "Hint", "Gemified"])
         self.conditional.setToolTip("Apply a conditional to this sigil.")
         self.conditional.setCurrentText(conditional)
         self.gemification = Gemification(False)
@@ -289,7 +289,7 @@ class SigilList(ElementList):
         if value.lower() == "tribal":
             return value, "None", ""
         parts = value.split("_")
-        if parts[0].lower() in ("cell", "latch", "hint"):
+        if parts[0].lower() in ("cell", "conduit", "latch", "hint"):
             return "_".join(parts[1:]), parts[0].title(), ""
 
         # Gem names precede the sigil name in the stored underscore format.
@@ -330,7 +330,7 @@ class SigilList(ElementList):
                 result.append("rainbow")
             elif name.lower() == "tribal":
                 result.append("tribal")
-            elif conditional in ("Cell", "Latch", "Hint"):
+            elif conditional in ("Cell", "Conduit", "Latch", "Hint"):
                 result.append(f"{conditional}_{name}")
             elif conditional == "Gemified":
                 value = row.gemification.value(name)

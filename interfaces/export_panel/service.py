@@ -75,7 +75,7 @@ def _known_card_effect(effect, known_names):
     if effect.casefold() in ("rainbow", "tribal"):
         return True
     parts = effect.split("_")
-    if len(parts) > 1 and parts[0].casefold() in ("cell", "latch", "hint"):
+    if len(parts) > 1 and parts[0].casefold() in ("cell", "conduit", "latch", "hint"):
         return "_".join(parts[1:]) in known_names
     if len(parts) > 1 and set(part.casefold() for part in parts[:-1]).issubset({"green", "blue", "orange", "prism"}):
         return parts[-1] in known_names
