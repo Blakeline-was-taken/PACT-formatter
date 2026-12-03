@@ -233,6 +233,18 @@ Define named colors in `text_colors` in `config.json`. A color can be an RGB lis
 
 For example, `{color:red}Danger{/color}` displays “Danger” in the configured red color, while `{color:gems}Gemified{/color}` cycles through the RGB colors in `gems`. Whitespace does not advance the color cycle. The `Rich Text` sample card in `cards.csv` demonstrates inline icons, cycling colors, and nested color spans. Inline icons are sized to the actual rendered height of the text glyphs, rather than the font's nominal size.
 
+### Writing rich text in the GUI
+
+The Card Name, Flavor Text and display name fields of the card editor, and the Description and display name fields of the sigil/trait editor, have rich-text shortcuts so you don't have to type the tags by hand:
+
+* Click the **`{ }`** button at the right of the field, press **Ctrl+Space**, or right-click and open **Rich text**.
+* **Color**: lists every color in `text_colors` in `config.json`. With text selected, it wraps the selection in `{color:Name}...{/color}`. With no selection, it inserts an empty span with the cursor inside it.
+* **Sigil...** / **Icon...**: opens a searchable list with thumbnails and inserts `{sigil:Name}` or `{icon:Name}`.
+* **Line break**: inserts `\n`. You can also press **Shift+Enter**.
+* **Remove tags from selection**: removes the tags in the selected text and keeps the text itself.
+
+Each insertion can be undone with Ctrl+Z. These shortcuts live in `interfaces/rich_text.py`. To add them to another field, use `RichTextLineEdit` in place of `QLineEdit`.
+
 When selecting cards to export, enter the visible card name without any rich-text tags (for example, `Rich Text`, not `Rich {color:rainbow}Text{/color}`).
 
 ---
@@ -430,3 +442,125 @@ Adding a new **Tier** is slightly more complicated, as tiers can be used by mult
 }
 ```
 4. **Assign it in data sheets:** Open `cards.csv` and type the new tier name directly into the `Tier` column for cards that want to use it.
+---
+
+# Modifying the GUI
+
+The GUI lives in the `interfaces/` folder. Most changes are made by editing a table. Each editor reads these tables and builds its fields, dropdowns, tooltips and filters from them.
+
+| What you want to change | Where |
+|---|---|
+| Card tags, sigil/trait tags | `interfaces/registry.py` for `TAGS` |
+| Sigil conditionals (cell, latch, tribal...) | `interfaces/registry.py` for `SIGIL_CONDITIONALS` |
+| Cost resources and cost filters | `interfaces/registry.py` for `COST_RESOURCES`, `COST_FILTERS` |
+| Columns of `cards.csv` | `interfaces/card_editor/data.py` for `CARD_COLUMNS` |
+| Template editor settings | `interfaces/template_editor/data.py` for `TEMPLATE_SECTIONS`, `SETTING_TOOLTIPS` |
+| Export panel filters | `interfaces/export_panel/data.py` for `CARD_TEXT_FILTERS`, `CARD_LIST_FILTERS`, `STAT_FILTERS` |
+| File locations and export folder names | `interfaces/paths.py` |
+| Tabs of the main window, window colors | `interfaces/gui.py` for `_tab_definitions()`, `STYLE_SHEET` |
+
+After any change, launch the GUI with `python main.py` and check the affected tab. If something fails, the error and its traceback are written to `error.log`.
+
+## Adding a Tag
+
+Simple on/off tags (like `gemified_vanilla` or `power_sigil`) are listed in `TAGS`, in `interfaces/registry.py`. Add a `TagDefinition` with the tag's exact name, a tooltip, and where it can be used:
+
+```python
+TagDefinition(
+    "golden_frame",
+    "Draw a golden frame around the card.",
+    used_by=(CARDS,),                     # or (SIGILS_AND_TRAITS,), or both
+),
+```
+
+The tag then appears, with its tooltip, in the card editor's tag picker, the sigil/trait editor's tag picker and the export panel's tag filter. Its position in `TAGS` is its position in those lists.
+
+Keep in mind:
+* The GUI only offers the tag. For it to change how cards look, the renderer in `model/` must also react to it.
+* Tags that carry a value (`bloodless_bg`, `3_extra_cell`, `Airborne_left_symbol`, `display_name=...`) have their own fields in the card editor and are not listed in `TAGS`. Their suffixes are constants near `TAGS` in `registry.py`.
+
+## Adding a Sigil Conditional
+
+Conditionals are listed once in `SIGIL_CONDITIONALS`, in `interfaces/registry.py`. Add a `SigilConditional`:
+
+```python
+SigilConditional(
+    label="Chain",                       # name shown in the dropdowns
+    keyword="Chain",                     # text written in the Sigils column
+    style=PREFIX,                        # see the styles below
+    template_tooltip="Position chained sigils.",
+    template_preview="CHAIN_Template, Template",   # Sigils value used for the template preview
+    template_settings={                  # config.json settings and their default values
+        "chain_sigil_top_displacement": 0,
+        "chain_sigil_bottom_displacement": 0,
+    },
+),
+```
+
+The three styles are:
+* `PREFIX`: written in front of a sigil, e.g. `Chain_Airborne` (like Cell, Conduit, Latch and Hint).
+* `STANDALONE`: its own entry in the sigil list, e.g. `chain` (like Rainbow and Tribal).
+* `GEMIFIED`: written with gem names, e.g. `green_blue_Airborne`. This one already exists and rarely needs changing.
+
+This single entry adds the conditional to:
+* the card editor's sigil dropdown, which also reads and writes it in `cards.csv`
+* the sigil/trait editor's preview dropdown
+* the export panel's check for unknown sigils
+* a new subsection of the template editor's **Sigil Conditional** section, showing its `template_settings`
+
+Use `template_title` if that subsection should have a different name than `label` (Rainbow's settings are shown under "Arcane").
+
+The GUI part stops there. The renderer must also know how to draw the conditional (see how `latch`, `rainbow` and `tribal` are handled in `model/cards.py`), and you will usually add its default settings to `config.json` and its image to `assets/general_assets/extras/conditionals/`.
+
+## When `cards.csv` Changes
+
+The card editor builds its form from `CARD_COLUMNS`, in `interfaces/card_editor/data.py`. Each `CardColumn` is one field, in the order they appear in the form:
+
+```python
+CardColumn(
+    "Rarity Stars", TEXT,                 # CSV header, then the kind of field
+    "Number of stars shown on the card.", # tooltip
+    label="Stars",                        # optional: text shown instead of the header
+    suggestions=COLUMN_VALUES,            # optional: where suggestions come from
+),
+```
+
+The available kinds of fields:
+
+| Kind | Field |
+|---|---|
+| `TEXT` | a single line of text |
+| `CHOICE` | text with a dropdown of suggestions |
+| `ART_FILE` | an image filename with a file picker |
+| `STAT` | a number that can be gemified (Power, Health) |
+| `COST` | an ordered list of resources joined by ` + ` |
+| `SIGIL_LIST` | an ordered list of sigils, each with a possible conditional |
+| `LIST` | an ordered list joined by `, ` |
+| `SPACE_LIST` | an ordered list joined by spaces (Tribes) |
+| `TAGS` | the full card tag editor |
+
+The suggestion sources are `NO_SUGGESTIONS`, `COLUMN_VALUES` (values other cards already use in this column), `SIGIL_NAMES`, `TRAIT_NAMES` and `TRIBE_NAMES`.
+
+What happens to each kind of change:
+* **New column:** if it is not in `CARD_COLUMNS`, the card editor still shows it as a plain text field and keeps its values when saving. Add it to `CARD_COLUMNS` to choose its field type, tooltip and position.
+* **Renamed column:** rename it in `CARD_COLUMNS` too. If the export panel filters on it, rename it in `interfaces/export_panel/data.py` as well.
+* **Removed column:** delete its `CardColumn`.
+
+`sigils.csv` and `traits.csv` must keep their `Name`, `Description` and `Tags` columns. Any other column in them is kept when saving, but is not shown in the editor.
+
+## Adding a Template Setting
+
+The template editor shows the settings listed in `TEMPLATE_SECTIONS`, in `interfaces/template_editor/data.py`. Each section is a `SettingsGroup` holding the settings with their default values, a tooltip, the card values used for its preview, and optional subsections. To add a setting, add its `config.json` key and default value to the right section's `settings`.
+
+The type of control comes from the default value: a number gives a number box, `true`/`false` a checkbox, a pair of numbers an X/Y coordinate, and text a text box. Write a tooltip for the setting in `SETTING_TOOLTIPS` in the same file. Settings ending in common suffixes such as `_font_size` or `_color_index` already get a generic tooltip.
+
+Conditional settings are not listed here: they come from `SIGIL_CONDITIONALS` (see above).
+
+## Adding an Export Filter
+
+The card filters of the export panel are tables at the top of `interfaces/export_panel/data.py`:
+* `CARD_TEXT_FILTERS`: a text box matching cards whose column contains the typed text. Each entry is `(label, column, tooltip)`.
+* `CARD_LIST_FILTERS`: a multi-value picker with "all" and "only" options. Each entry is `(title, column)`.
+* `STAT_FILTERS`: a comparison filter for a stat column, plus a checkbox for the tag of the sigils that replace that stat.
+
+Adding an entry adds the filter to the panel.

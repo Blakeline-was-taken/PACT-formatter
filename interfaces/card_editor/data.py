@@ -1,149 +1,282 @@
-"""Card CSV access and shared card-editor data definitions."""
+"""Card CSV access and the description of each cards.csv column in the editor."""
 
 import csv
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
-from model import DEFAULT_CONFIG
-from ..gui_helpers import ROOT, _join, _split, safe_filename
+from ..gui_helpers import safe_filename
+from ..paths import CARD_ART_PATH as ASSET_PATH
+from ..paths import CARD_EXPORT_FOLDER, CARDS_PATH, DATA_PATH
 
-CARDS_PATH = ROOT / DEFAULT_CONFIG["cards_file_path"]
-ASSET_PATH = ROOT / DEFAULT_CONFIG["assets_dir"] / "general_assets" / "card_art"
-DATA_PATH = ROOT / "data"
-
-# Keep this order aligned with data/cards.csv so newly written files remain
-# compatible with the existing CLI and renderer.
+# Column order used when cards.csv has to be written without a header to copy.
+# Keep it aligned with data/cards.csv so the CLI and renderer can read new files.
 CARD_FIELDS = [
     "Card Name", "Art File", "Temple", "Tier", "Cost", "Power", "Health",
     "Sigils", "Token", "Traits", "Tribes", "Flavor Text", "Credit", "Tags",
 ]
-COST_OPTIONS = [
-    "blood", "bones", "energy", "max", "free",
-    "emerald", "sapphire", "ruby", "prism",
-    "shattered emerald", "shattered sapphire", "shattered ruby", "shattered prism",
-    "asterisk",
-]
 
 
-def parse_card_tags(value):
-    """Separate free-form tags from the card's dedicated tag controls."""
-    tags = _split(value)
-    background = next((tag[:-3] for tag in tags if tag.lower().endswith("_bg") and tag[:-3]), "").lower()
-    symbols = {"left": "", "right": ""}
-    display_name = ""
-    display_name_found = False
-    special_tags = set()
-    for tag in tags:
-        normalized = tag.casefold()
-        key, separator, name = tag.partition("=")
-        if key.strip().casefold() == "display_name":
-            if not display_name_found:
-                if not separator:
-                    raise ValueError("The display_name tag must use the format 'display_name=<text>'.")
-                display_name = name.strip()
-                display_name_found = True
-            special_tags.add(normalized)
-        if normalized.endswith("_bg") and normalized[:-3]:
-            special_tags.add(normalized)
-        for side in symbols:
-            suffix = f"_{side}_symbol"
-            if normalized.endswith(suffix) and tag[:-len(suffix)].strip():
-                symbols[side] = tag[:-len(suffix)].strip()
-                special_tags.add(normalized)
-        count = tag.split("_", 1)[0]
-        if normalized.endswith("_extra_cell") and count.isdigit():
-            special_tags.add(normalized)
-    extra_cells = 0
-    for tag in tags:
-        count = tag.split("_", 1)[0]
-        if tag.casefold().endswith("_extra_cell") and count.isdigit():
-            extra_cells = int(count)
-    return {
-        "background": background,
-        "tags": set(tags),
-        "general_tags": [tag for tag in tags if tag.casefold() not in special_tags and tag.partition("=")[0].strip().casefold() != "display_name"],
-        "symbols": symbols,
-        "extra_cells": extra_cells,
-        "display_name": display_name,
-        "display_name_enabled": display_name_found,
-    }
+# =======================================================================
+# Card editor form description
+# =======================================================================
+# Each entry of CARD_COLUMNS describes how one cards.csv column is edited.
+# The card editor builds its form from this table, in this order, so:
+#
+# - to change a label, tooltip or suggestions, edit the entry below.
+# - to support a new CSV column, add an entry (an existing kind is usually enough).
+# - a column of cards.csv that has no entry still gets a plain text field at the bottom of the form,
+# so its values are never lost when saving.
+#
+# The widget used for each kind is chosen in fields.create_card_field().
+
+# Kinds of editor widget.
+TEXT = "text"                  # single line of text
+CHOICE = "choice"              # text with a dropdown of suggestions
+ART_FILE = "art file"          # image filename with a "Choose file..." button
+STAT = "stat"                  # power/health value with optional gemification
+COST = "cost"                  # ordered resources joined by " + "
+SIGIL_LIST = "sigil list"      # ordered sigils, each with a conditional
+LIST = "list"                  # ordered values joined by ", "
+SPACE_LIST = "space list"      # ordered values joined by spaces (tribes)
+TAGS = "tags"                  # simple tags + background, symbols, extra cells, display name
+
+# Where a field's suggestions come from.
+NO_SUGGESTIONS = ""            # free text only
+COLUMN_VALUES = "column"       # values already used in this column by other cards
+SIGIL_NAMES = "sigils"         # names from sigils.csv
+TRAIT_NAMES = "traits"         # names from traits.csv
+TRIBE_NAMES = "tribes"         # every tribe already used by a card
 
 
-def format_card_tags(background, selected_tags, left_symbol, right_symbol, extra_cells, display_name="", display_name_enabled=False):
-    """Encode editor tag controls in their established CSV order."""
-    tags = [f"{background.strip().lower()}_bg"] if background.strip() else []
-    tags.extend(selected_tags)
-    if display_name_enabled:
-        tags.append(f"display_name={display_name.strip()}")
-    if left_symbol.strip():
-        tags.append(f"{left_symbol.strip()}_left_symbol")
-    if right_symbol.strip():
-        tags.append(f"{right_symbol.strip()}_right_symbol")
-    if extra_cells > 0:
-        tags.append(f"{extra_cells}_extra_cell")
-    return _join(tags)
+@dataclass(frozen=True)
+class CardColumn:
+    """
+    How one cards.csv column appears in the card editor.
 
+    Fields:
+        name:         the CSV header.
+        kind:         which editor widget to use (see the kinds above).
+        tooltip:      help text for the field.
+        label:        text shown next to the field (defaults to the CSV header).
+        suggestions:  where the field's suggestions come from (see above).
+        empty_value:  value shown when the cell is empty (used by stats).
+        rich_text:    TEXT fields only: add the rich-text menu and shortcuts
+                      ({color:...}, {sigil:...}, {icon:...}, \n).
+    """
+
+    name: str
+    kind: str
+    tooltip: str
+    label: str = ""
+    suggestions: str = NO_SUGGESTIONS
+    empty_value: str = ""
+    rich_text: bool = False
+
+    @property
+    def form_label(self):
+        """Return the text shown next to the field in the form."""
+        return self.label or self.name
+
+
+CARD_COLUMNS = (
+    CardColumn(
+        "Card Name", TEXT,
+        "Name shown on the card.",
+        rich_text=True,
+    ),
+    CardColumn(
+        "Flavor Text", TEXT,
+        "Narrative text shown on the card.",
+        rich_text=True,
+    ),
+    CardColumn(
+        "Temple", CHOICE,
+        "Temple used to choose the card's assets and template.",
+        suggestions=COLUMN_VALUES,
+    ),
+    CardColumn(
+        "Tier", CHOICE,
+        "Tier used to choose the card's assets and template.",
+        suggestions=COLUMN_VALUES,
+    ),
+    CardColumn(
+        "Art File", ART_FILE,
+        "Card-art image filename from the general card-art asset folder.",
+        label="Art file",
+    ),
+    CardColumn(
+        "Power", STAT,
+        "Base power value, or the text value used for gemification.",
+        empty_value="0",
+    ),
+    CardColumn(
+        "Health", STAT,
+        "Base health value, or the text value used for gemification.",
+        empty_value="1",
+    ),
+    CardColumn(
+        "Cost", COST,
+        "Build the card's cost by adding resources.",
+    ),
+    CardColumn(
+        "Sigils", SIGIL_LIST,
+        "Add sigils, or \"TRIBAL\"/\"RAINBOW\" for the non-sigil-specific conditionals. Each row can have a conditional.",
+        suggestions=SIGIL_NAMES,
+    ),
+    CardColumn(
+        "Traits", LIST,
+        "Add traits.",
+        suggestions=TRAIT_NAMES,
+    ),
+    CardColumn(
+        "Tribes", SPACE_LIST,
+        "Tribes displayed with tribe icons.",
+        suggestions=TRIBE_NAMES,
+    ),
+    CardColumn(
+        "Token", LIST,
+        "Values inserted in order wherever a sigil or trait description contains the TOKEN keyword.",
+    ),
+    CardColumn(
+        "Credit", LIST,
+        "Artist attributions shown at the bottom of the card.",
+        suggestions=COLUMN_VALUES,
+    ),
+    CardColumn(
+        "Tags", TAGS,
+        "Appearance and layout tags used when rendering this card.",
+    ),
+)
+
+
+def columns_for_fieldnames(fieldnames):
+    """
+    Return the CardColumn of every field to show, in form order.
+
+    Columns described in CARD_COLUMNS come first.
+    Any other column of the CSV file gets a plain text field after them.
+    """
+    columns = list(CARD_COLUMNS)
+    described = {column.name for column in CARD_COLUMNS}
+
+    for name in fieldnames:
+        if name and name not in described:
+            columns.append(CardColumn(name, TEXT, f"Value of the \"{name}\" column in cards.csv."))
+
+    return columns
+
+
+# =======================================================================
+# Export file paths
+# =======================================================================
 
 def card_export_filenames(rows, sorted_by_folder):
-    """Allocate consistent card-art filenames without collisions per folder."""
+    """
+    Choose an export filename for every card, avoiding duplicates.
+
+    Cards are named after their art file.
+    When two cards in the same folder would get the same name, later ones get "_2", "_3"... added.
+    Returns one filename per row, in the same order.
+    """
+    # Filenames already taken, per destination folder (lowercase, for Windows).
     used_by_folder = {}
     filenames = []
+
     for row in rows:
+        # Name after the art file, or after the card name if there's no art file.
         art_file = row.get("Art File") or ""
         if not art_file:
             art_file = f"{row.get('Card Name') or 'export'}.png"
+
+        # Keep only the file's name if a full path was given.
         art_file = art_file.replace("\\", "/").rsplit("/", 1)[-1]
         filename = safe_filename(art_file)
+
+        # Cards only clash with other cards exported to the same folder.
         if sorted_by_folder:
-            folder = (safe_filename(row.get("Temple", "")).casefold(), safe_filename(row.get("Tier", "")).casefold())
+            temple_folder = safe_filename(row.get("Temple", "")).casefold()
+            tier_folder = safe_filename(row.get("Tier", "")).casefold()
+            folder = (temple_folder, tier_folder)
         else:
             folder = ()
         used = used_by_folder.setdefault(folder, set())
+
+        # Add _2, _3... until the name is free.
         candidate = filename
         suffix_number = 1
         while candidate.casefold() in used:
             suffix_number += 1
             path = Path(filename)
             candidate = f"{path.stem}_{suffix_number}{path.suffix}"
+
         used.add(candidate.casefold())
         filenames.append(candidate)
+
     return filenames
 
 
 def card_export_path(row, filename, output_dir, sorted_by_folder):
-    """Build the destination path shared by individual and bulk card exports."""
-    destination = Path(output_dir) / "cards"
+    """
+    Return where a card image is exported.
+
+    Sorted by folder:  <output_dir>/cards/<Temple>/<Tier>/<filename>.
+    Flat:              <output_dir>/cards/<filename>.
+    """
+    destination = Path(output_dir) / CARD_EXPORT_FOLDER
+
     if sorted_by_folder:
         destination = destination / safe_filename(row.get("Temple", "")) / safe_filename(row.get("Tier", ""))
+
     return destination / filename
 
 
+# =======================================================================
+# Reading and writing cards.csv
+# =======================================================================
+
 class CardRepository:
-    """Read and persist card records and CSV-backed editor suggestions."""
+    """Reads and writes cards.csv, and reads names used as suggestions."""
 
     def __init__(self, cards_path=CARDS_PATH, data_path=DATA_PATH):
-        """Set the CSV locations, with defaults rooted in the project config."""
         self.cards_path = cards_path
         self.data_path = data_path
 
     def load_cards(self):
-        """Read card rows and preserve the file's existing column order."""
+        """
+        Return (column names, list of card rows) from cards.csv.
+
+        The column names keep the file's own order, so saving doesn't reorder columns.
+        """
         with self.cards_path.open("r", newline="", encoding="utf-8") as handle:
             reader = csv.DictReader(handle)
-            return reader.fieldnames or CARD_FIELDS, [dict(row) for row in reader]
+            rows = [dict(row) for row in reader]
+            return reader.fieldnames or CARD_FIELDS, rows
 
-    def load_names(self, filename, key):
-        """Return a named column for editor suggestions when the CSV is readable."""
+    def load_names(self, path, key):
+        """
+        Return every non-empty value of one column of a data CSV.
+
+        Used for suggestions only, so a missing or broken file just gives an empty list (and a line in error.log).
+
+        Arguments:
+            path:  a full path, or a filename inside the data folder.
+            key:   the column to read.
+        """
+        path = self.data_path / path
+
         try:
-            with (self.data_path / filename).open(newline="", encoding="utf-8") as handle:
+            with path.open(newline="", encoding="utf-8") as handle:
                 return [row[key] for row in csv.DictReader(handle) if row.get(key)]
+
         except (OSError, csv.Error, KeyError):
-            logging.getLogger("pact").exception("Could not load suggestions from %s (column %r).", self.data_path / filename, key)
+            logging.getLogger("pact").exception("Could not load suggestions from %s (column %r).", path, key)
             return []
 
     def save_cards(self, rows, fieldnames):
-        """Write card rows using the supplied column order."""
+        """Write every card row to cards.csv, with the given column order."""
         with self.cards_path.open("w", newline="", encoding="utf-8") as handle:
+            # extrasaction="ignore" drops any value whose column isn't in fieldnames.
             writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(rows)
