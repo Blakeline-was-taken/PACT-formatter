@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QWidget,
@@ -53,6 +54,44 @@ def open_folder(path):
     """
     folder_url = QUrl.fromLocalFile(str(Path(path).resolve()))
     return QDesktopServices.openUrl(folder_url)
+
+
+# =======================================================================
+# Unsaved changes
+# =======================================================================
+
+UNSAVED_SAVE = "save"
+UNSAVED_DISCARD = "discard"
+UNSAVED_CANCEL = "cancel"
+
+
+def ask_unsaved_changes(parent, message, action="Load"):
+    """
+    Ask what to do with unsaved changes before continuing with action.
+
+    Offers "Save & <action>", "Discard" and "Cancel".
+    Returns UNSAVED_SAVE, UNSAVED_DISCARD or UNSAVED_CANCEL.
+    """
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Warning)
+    box.setWindowTitle("Unsaved changes")
+    box.setText(message)
+
+    # "&&" shows a literal "&" (a single "&" would mark a keyboard shortcut).
+    save = box.addButton(f"Save && {action}", QMessageBox.AcceptRole)
+    discard = box.addButton(QMessageBox.Discard)
+    cancel = box.addButton(QMessageBox.Cancel)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+
+    box.exec()
+
+    clicked = box.clickedButton()
+    if clicked is save:
+        return UNSAVED_SAVE
+    if clicked is discard:
+        return UNSAVED_DISCARD
+    return UNSAVED_CANCEL
 
 
 # =======================================================================

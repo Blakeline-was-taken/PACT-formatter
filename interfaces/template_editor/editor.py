@@ -38,6 +38,9 @@ from ..gui_helpers import (
     ColorPickerButton,
     NoWheelComboBox,
     NoWheelSpinBox,
+    UNSAVED_CANCEL,
+    UNSAVED_SAVE,
+    ask_unsaved_changes,
     create_card_preview,
     set_widget_tooltip,
 )
@@ -894,7 +897,7 @@ class TemplateEditor(QWidget):
 
         save = QPushButton("Save")
         save.setToolTip("Save the current settings to the selected configuration layer.")
-        save.clicked.connect(self._save)
+        save.clicked.connect(lambda: self._save())
         layout.addWidget(save)
 
         # Previews wait until edits pause (see _request_preview).
@@ -1111,14 +1114,10 @@ class TemplateEditor(QWidget):
     def _load_requested(self):
         """Load the selected layer (the "Load" button), after confirming unsaved changes."""
         if self._has_unsaved_changes():
-            answer = QMessageBox.question(
-                self,
-                "Discard template changes?",
-                "Loading another template configuration will discard your unsaved changes. Continue?",
-                QMessageBox.Yes | QMessageBox.Cancel,
-                QMessageBox.Cancel,
-            )
-            if answer != QMessageBox.Yes:
+            answer = ask_unsaved_changes(self, "This template configuration has unsaved changes.")
+            if answer == UNSAVED_CANCEL:
+                return
+            if answer == UNSAVED_SAVE and not self._save(notify=False):
                 return
 
         self._load_selection(self._selection_from_header())
@@ -1213,12 +1212,14 @@ class TemplateEditor(QWidget):
     # Saving
     # =========================================================================
 
-    def _save(self):
+    def _save(self, notify=True):
         """
-        Save the layer to config.json.
+        Save the layer to config.json, and confirm it in a message if notify.
 
         The default layer stores every value. Other layers only store values
         that differ from what they would inherit, so they stay small overrides.
+
+        Returns True on success.
         """
         selection = self._loaded_selection
 
@@ -1253,10 +1254,12 @@ class TemplateEditor(QWidget):
                 "Could not save template settings",
                 f"Could not save template configuration layer {selection} to {CONFIG_PATH}.",
             error)
-            return
+            return False
 
         self._load_selection(selection)
-        QMessageBox.information(self, "Template saved", "Template settings were saved.")
+        if notify:
+            QMessageBox.information(self, "Template saved", "Template settings were saved.")
+        return True
 
     @staticmethod
     def _store_overrides(target, values, inherited):

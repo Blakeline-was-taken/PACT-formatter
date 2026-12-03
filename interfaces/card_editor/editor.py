@@ -38,7 +38,14 @@ from .data import (
 )
 from .fields import create_card_field
 from ..error_handling import exception_details, log_exception, show_error
-from ..gui_helpers import PREVIEW_BACKGROUND_STYLE, AspectRatioPixmapLabel, NoWheelComboBox
+from ..gui_helpers import (
+    PREVIEW_BACKGROUND_STYLE,
+    UNSAVED_DISCARD,
+    UNSAVED_SAVE,
+    AspectRatioPixmapLabel,
+    NoWheelComboBox,
+    ask_unsaved_changes,
+)
 from ..paths import EXPORTS_PATH
 from ..paths import SIGILS_PATH as SIGIL_PATH
 from ..paths import TRAITS_PATH as TRAIT_PATH
@@ -603,23 +610,22 @@ class CardEditor(QWidget):
         """Return whether the form differs from the card as it was loaded."""
         return self.current_index >= 0 and self._current_row() != self.original
 
-    def _confirm_navigation(self):
-        """Ask before leaving a card with unsaved changes. Returns True to go ahead."""
+    def _confirm_navigation(self, action="Load"):
+        """
+        Ask before leaving a card with unsaved changes: save it, discard the
+        changes, or cancel. Returns True to go ahead.
+        """
         if not self._dirty():
             return True
 
-        result = QMessageBox.warning(
-            self,
-            "Unsaved changes",
-            "Discard unsaved changes?",
-            QMessageBox.Discard | QMessageBox.Cancel,
-            QMessageBox.Cancel,
-        )
-        return result == QMessageBox.Discard
+        answer = ask_unsaved_changes(self, "This card has unsaved changes.", action)
+        if answer == UNSAVED_SAVE:
+            return self._save()
+        return answer == UNSAVED_DISCARD
 
     def _new_card(self):
         """Empty the form to start a new card."""
-        if not self._confirm_navigation():
+        if not self._confirm_navigation(action="New"):
             return
 
         self.current_index = -1
