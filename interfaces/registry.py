@@ -121,6 +121,16 @@ TAGS = (
         used_by=(CARDS,),
     ),
     TagDefinition(
+        "force_shortened_format",
+        "Skip the default sigil layout: start with the shortened one, even if it isn't allowed in the export options.",
+        used_by=(CARDS,),
+    ),
+    TagDefinition(
+        "force_base_game_format",
+        "Use the base game sigil layout (icons only, no descriptions), even if it isn't allowed in the export options.",
+        used_by=(CARDS,),
+    ),
+    TagDefinition(
         "power_sigil",
         "Replace the card's power with an icon.",
         used_by=(SIGILS_AND_TRAITS,),

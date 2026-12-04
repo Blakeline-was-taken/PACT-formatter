@@ -847,6 +847,19 @@ class TribalConditional(SigilConditional):
 # Sigil layouts tried in order until the sigils and traits fit.
 SIGIL_LAYOUT_KEYS = ("allow_default_formatting", "allow_shortened_formatting", "allow_base_game_display")
 
+# Card tags that skip the sigil layouts above one: {tag: index in SIGIL_LAYOUT_KEYS}.
+# Layouts below it are still tried as fallbacks if they are allowed.
+FORCED_LAYOUT_TAGS = {
+    "force_shortened_format": 1,
+    "force_base_game_format": 2,
+}
+
+
+def forced_layout_index(card_tags):
+    """Return the index of the layout a card's tags force (the lowest one if several), or 0."""
+    forced = [index for tag, index in FORCED_LAYOUT_TAGS.items() if tag in card_tags]
+    return max(forced, default=0)
+
 
 def create_card(csv_dict, config_override=None, formatting=None):
     # Parse the tags
@@ -949,21 +962,29 @@ def create_card(csv_dict, config_override=None, formatting=None):
             except (FileNotFoundError, PermissionError):
                 pass
 
+    # A force_*_format tag skips the layouts above the one it names, and allows that one.
+    first_layout = forced_layout_index(card_tags)
+    printing_formats = []
+    for index, key in enumerate(SIGIL_LAYOUT_KEYS):
+        is_forced_layout = index == first_layout
+        is_later_enabled_layout = index > first_layout and config[key]
+        printing_formats.append(is_forced_layout or is_later_enabled_layout)
+
     success = False
     # Try default formatting
-    if config['allow_default_formatting']:
+    if printing_formats[0]:
         image_default = print_card_sigils_and_traits(config, color_map, bg_modifier, image, sigil_y, csv_dict, sigil_list, trait_list, use_shortened_format=False)
         if image_default is not None:
             image = image_default
             success = True
     # Try shortened formatting
-    if not success and config['allow_shortened_formatting']:
+    if not success and printing_formats[1]:
         image_shortened = print_card_sigils_and_traits(config, color_map, bg_modifier, image, sigil_y, csv_dict, sigil_list, trait_list, use_shortened_format=True)
         if image_shortened is not None:
             image = image_shortened
             success = True
     # Try base game formatting
-    if not success and config['allow_base_game_display']:
+    if not success and printing_formats[2]:
         image_base_game = print_base_game_card(config, color_map, bg_modifier, image, sigil_y, csv_dict, sigil_list, trait_list)
         if image_base_game is not None:
             image = image_base_game
