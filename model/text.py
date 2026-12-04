@@ -165,8 +165,7 @@ def parse_rich_text(text, font, color, color_map, config, icon_height):
     return tokens
 
 
-def draw_rich_text(image, text, font, position, color, color_map, config,
-            max_width=None, align="left", line_height=None, first_line_offset=0, line_offset=0):
+def draw_rich_text(image, text, font, position, color, color_map, config, max_width=None, align="left", line_height=None, first_line_offset=0, line_offset=0):
     icon_height = get_inline_icon_size(text, font)
     line_height = line_height or max(font.size, icon_height)
     draw = ImageDraw.Draw(image)

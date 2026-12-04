@@ -1,3 +1,4 @@
+import copy
 from os import path
 from model import (
     get_color_mapping, apply_temple_colors,
@@ -419,6 +420,118 @@ def print_card_sigils_and_traits(config, color_map, bg_modifier, image, sigil_y,
     return Image.alpha_composite(image, overlay)
 
 
+def _total_width(images):
+    """Return the summed width of images."""
+    total = 0
+    for image in images:
+        total += image.width
+    return total
+
+
+def _max_height(images):
+    """Return the height of the tallest image (0 if there are none)."""
+    tallest = 0
+    for image in images:
+        if image.height > tallest:
+            tallest = image.height
+    return tallest
+
+
+def _merge_base_game_banners(config, color_map, sigil_list, size):
+    
+    def banner_width(banner):
+        width = 0
+        for sigil in banner.row_sigils:
+            sigil_img = sigil.getImage(base_game=True, config=config, color_map=color_map)
+            width += sigil_img.width
+        return width
+
+    merged = []
+    group = []
+    group_width = 0
+
+    def finish_group():
+        nonlocal group_width
+        if len(group) == 1:
+            merged.append(group[0])
+        elif len(group) > 1:
+            merged.append(group[0].merged_with(group[1:]))
+        group.clear()
+        group_width = 0
+
+    for sigil in sigil_list:
+        key = None
+        if isinstance(sigil, SigilConditional) and sigil.base_game_banner:
+            key = sigil.base_game_merge_key()
+
+        if key is None:
+            finish_group()
+            merged.append(sigil)
+            continue
+
+        width = banner_width(sigil)
+        if group:
+            same_kind = group[0].base_game_merge_key() == key
+            fits = group_width + width <= size
+            if not same_kind or not fits:
+                finish_group()
+
+        group.append(sigil)
+        group_width += width
+
+    finish_group()
+    return merged
+
+
+def layout_base_game_sigils(config, color_map, bg_modifier, csv_dict, sigil_list, top, card_width):
+    sigil_left = config['sigil_left_border']
+    size = card_width - sigil_left * 2
+    spacing = config['sigil_vertical_spacing']
+
+    placements = []
+    row = []
+    y = top
+
+    def finish_row():
+        nonlocal y, row
+        if not row:
+            return
+        
+        space_between = (size - _total_width(row)) / (len(row) + 1)
+        x = sigil_left + space_between
+        for img in row:
+            placements.append((img, int(x), y))
+            x += img.width + space_between
+        y += _max_height(row) + spacing
+        row = []
+
+    for sigil in _merge_base_game_banners(config, color_map, sigil_list, size):
+        if isinstance(sigil, SigilConditional):
+            sigil_img = sigil.getImage(config, color_map, csv_dict['Temple'], csv_dict['Tier'], bg_modifier, base_game=True)
+            if sigil.base_game_banner:
+                finish_row()
+                y += sigil.top_displacement
+                y -= y % 10
+                placements.append((sigil_img, 0, y))
+                y += sigil.bottom_displacement + sigil_img.height + spacing
+                continue
+        else:
+            sigil_img = sigil.getImage(base_game=True, config=config, color_map=color_map)
+
+        if row and _total_width(row) + sigil_img.width > size:
+            finish_row()
+        row.append(sigil_img)
+
+    finish_row()
+
+    # y is one spacing below the last sigil (or still at the top if there were none).
+    if placements:
+        bottom = y - spacing
+    else:
+        bottom = top
+    return placements, bottom
+
+
 def print_base_game_card(config, color_map, bg_modifier, image, sigil_y, csv_dict, sigil_list, trait_list):
     overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
     
@@ -433,21 +546,8 @@ def print_base_game_card(config, color_map, bg_modifier, image, sigil_y, csv_dic
             trait_images.append(trait_img)
 
     sigil_left = config['sigil_left_border']
-    size = image.width - sigil_left * 2
-    sigil_rows = [[]]
-    sigil_heights = [0]
-    current_row_width = 0
-    for sigil in sigil_list:
-        sigil_img = sigil.getImage(base_game=True, config=config, color_map=color_map)
-        if current_row_width + sigil_img.width > size:
-            sigil_rows.append([])
-            sigil_heights.append(0)
-            current_row_width = 0
-        sigil_rows[-1].append(sigil_img)
-        sigil_heights[-1] = max(sigil_heights[-1], sigil_img.height)
-        current_row_width += sigil_img.width
-
-    total_sigil_height = sum(sigil_heights) + (len(sigil_heights) - 1) * config['sigil_vertical_spacing']
+    placements, sigils_bottom = layout_base_game_sigils(config, color_map, bg_modifier, csv_dict, sigil_list, sigil_y, image.width)
+    total_sigil_height = sigils_bottom - sigil_y
     if sigil_y + total_sigil_height + trait_height > image.height:
         # If the sigils and traits would go off the bottom of the card, return None to indicate failure
         return None
@@ -456,7 +556,7 @@ def print_base_game_card(config, color_map, bg_modifier, image, sigil_y, csv_dic
         if image is None:
             # If the sigils and traits would overlap with the bottom border of the card and bottom removal is not allowed, return None to indicate failure
             return None
-        trait_y = sigil_y + total_sigil_height - (sigil_y + total_sigil_height % 10) + 10
+        trait_y = sigil_y + total_sigil_height - ((sigil_y + total_sigil_height) % 10) + 10
     else:
         if config['traits_at_bottom']:
             trait_y = config['sigil_bottom_border'] - trait_height
@@ -464,16 +564,8 @@ def print_base_game_card(config, color_map, bg_modifier, image, sigil_y, csv_dic
         else:
             trait_y = sigil_y + total_sigil_height - ((sigil_y + total_sigil_height) % 10) + 10
 
-    for row_index, row in enumerate(sigil_rows):
-        row_width = sum(sigil.width for sigil in row)
-        free_space = size - row_width
-        num_sigils = len(row)
-        space_between = free_space / (num_sigils + 1) if num_sigils > 0 else 0
-        row_x = sigil_left + space_between
-        for sigil_img in row:
-            overlay.paste(sigil_img, (int(row_x), sigil_y))
-            row_x += sigil_img.width + space_between
-        sigil_y += sigil_heights[row_index] + config['sigil_vertical_spacing']
+    for sigil_img, x, y in placements:
+        overlay = paste_sigil(overlay, sigil_img, (x, y))
 
     if len(trait_list) > 0:
         overlay.paste(traitline_img, ((overlay.width - traitline_img.width) // 2, trait_y))
@@ -572,13 +664,8 @@ def write_stats(config, color_map, image, csv_dict, power_sigil, health_sigil, b
         if gemification:
             power = gemification[2]
         draw_rich_text(
-            image,
-            power,
-            stats_font,
-            _stat_text_position(power, stats_font, config["power_center"], color_map, config),
-            "black",
-            color_map,
-            config,
+            image, power, stats_font, _stat_text_position(power, stats_font, config["power_center"], color_map, config),
+            "black", color_map, config
         )
 
     if health_sigil and config['show_health_sigil']:
@@ -588,14 +675,9 @@ def write_stats(config, color_map, image, csv_dict, power_sigil, health_sigil, b
         gemification = parse_stat_gemification(health)
         if gemification:
             health = gemification[2]
-        draw_rich_text(
-            image,
-            health,
-            stats_font,
-            _stat_text_position(health, stats_font, config["health_center"], color_map, config),
-            "black",
-            color_map,
-            config,
+        draw_rich_text( 
+            image, health, stats_font, _stat_text_position(health, stats_font, config["health_center"], color_map, config),
+            "black", color_map, config
         )
 
     return image
@@ -612,9 +694,24 @@ def write_stat_gemification_text(config, color_map, image, draw, csv_dict):
 
 
 class SigilConditional():
+    """
+    Sigil entry drawn as a full-width banner (or, for HintConditional, a recolored sigil).
+
+    getImage(..., base_game=True) draws the wrapped sigils in the base game
+    style (icon and name), spread across the banner. In the base game layout,
+    a banner takes a row of its own, and consecutive banners with the same
+    base_game_merge_key() share one banner (see merged_with()). Conditionals
+    with base_game_banner = False are placed in the sigil grid like plain sigils.
+    """
+
+    base_game_banner = True
 
     def __init__(self, sigil=None, top_displacement=0, bottom_displacement=0):
         self.sigil = sigil
+        # The sigils drawn in this banner: several once merged_with() was used.
+        self.row_sigils = []
+        if sigil is not None:
+            self.row_sigils.append(sigil)
         self.top_displacement = top_displacement
         self.bottom_displacement = bottom_displacement
     
@@ -633,6 +730,54 @@ class SigilConditional():
         """
         return None
 
+    def base_game_merge_key(self):
+        """
+        Return what a banner must match to share another's banner in the base
+        game layout, or None if it never shares one (banners without a sigil).
+        """
+        if self.sigil is None:
+            return None
+        return type(self)
+
+    def merged_with(self, others):
+        """Return a copy of this banner that also draws the sigils of others, side by side."""
+        merged = copy.copy(self)
+        merged.row_sigils = list(self.row_sigils)
+        for other in others:
+            merged.row_sigils.extend(other.row_sigils)
+        return merged
+
+    def _wrapped_images(self, config, color_map, use_shortened_format, base_game):
+        """Return the images of the wrapped sigils (only the first one outside the base game layout)."""
+        if not base_game:
+            sigil_img = self.sigil.getImage(shortened_format=use_shortened_format, config=config, color_map=color_map)
+            return [sigil_img]
+
+        images = []
+        for sigil in self.row_sigils:
+            images.append(sigil.getImage(base_game=True, config=config, color_map=color_map))
+        return images
+
+    @staticmethod
+    def _paste_wrapped(patch_image, sigil_images, config, base_game, y_offset):
+        """
+        Paste the wrapped sigils on the banner, each centered vertically (plus y_offset).
+
+        Outside the base game layout the sigil sits at the left border; in it,
+        the sigils are spread evenly across the banner like a row of the grid.
+        """
+        if not base_game:
+            sigil_img = sigil_images[0]
+            return paste_sigil(patch_image, sigil_img, (config["sigil_left_border"], (patch_image.height - sigil_img.height) // 2 + y_offset))
+
+        size = patch_image.width - config["sigil_left_border"] * 2
+        space_between = (size - _total_width(sigil_images)) / (len(sigil_images) + 1)
+        x = config["sigil_left_border"] + space_between
+        for sigil_img in sigil_images:
+            patch_image = paste_sigil(patch_image, sigil_img, (int(x), (patch_image.height - sigil_img.height) // 2 + y_offset))
+            x += sigil_img.width + space_between
+        return patch_image
+
 
 class CellConditional(SigilConditional):
 
@@ -643,15 +788,16 @@ class CellConditional(SigilConditional):
             bottom_displacement = config["cell_sigil_bottom_displacement"]
         )
 
-    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
-        sigil_img = self.sigil.getImage(shortened_format=use_shortened_format, config=config, color_map=color_map)
-        if sigil_img.height < config["cell_sigil_small_max_height"]:
+    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False, base_game=False):
+        sigil_images = self._wrapped_images(config, color_map, use_shortened_format, base_game)
+        sigil_height = _max_height(sigil_images)
+        if sigil_height < config["cell_sigil_small_max_height"]:
             patch_image = get_card_asset("cell", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
-        elif sigil_img.height < config["cell_sigil_medium_max_height"]:
+        elif sigil_height < config["cell_sigil_medium_max_height"]:
             patch_image = get_card_asset("cell3", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
         else:
             patch_image = get_card_asset("cell4", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
-        return paste_sigil(patch_image, sigil_img, (config["sigil_left_border"], (patch_image.height - sigil_img.height) // 2 + 3))
+        return self._paste_wrapped(patch_image, sigil_images, config, base_game, 3)
 
     @classmethod
     def handle_sigil_entry(cls, config, sigil_entry: str):
@@ -673,15 +819,16 @@ class ConduitConditional(SigilConditional):
             bottom_displacement = config["conduit_sigil_bottom_displacement"]
         )
 
-    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
-        sigil_img = self.sigil.getImage(shortened_format=use_shortened_format, config=config, color_map=color_map)
-        if sigil_img.height < config["conduit_sigil_small_max_height"]:
+    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False, base_game=False):
+        sigil_images = self._wrapped_images(config, color_map, use_shortened_format, base_game)
+        sigil_height = _max_height(sigil_images)
+        if sigil_height < config["conduit_sigil_small_max_height"]:
             patch_image = get_card_asset("conduit", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
-        elif sigil_img.height < config["conduit_sigil_medium_max_height"]:
+        elif sigil_height < config["conduit_sigil_medium_max_height"]:
             patch_image = get_card_asset("conduit3", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
         else:
             patch_image = get_card_asset("conduit4", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
-        return paste_sigil(patch_image, sigil_img, (config["sigil_left_border"], (patch_image.height - sigil_img.height) // 2 + 3))
+        return self._paste_wrapped(patch_image, sigil_images, config, base_game, 3)
 
     @classmethod
     def handle_sigil_entry(cls, config, sigil_entry: str):
@@ -703,11 +850,12 @@ class LatcherConditional(SigilConditional):
             bottom_displacement = config["latch_sigil_bottom_displacement"]
         )
 
-    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
-        sigil_img = self.sigil.getImage(shortened_format=use_shortened_format, config=config, color_map=color_map)
-        if sigil_img.height < config["latch_sigil_small_max_height"]:
+    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False, base_game=False):
+        sigil_images = self._wrapped_images(config, color_map, use_shortened_format, base_game)
+        sigil_height = _max_height(sigil_images)
+        if sigil_height < config["latch_sigil_small_max_height"]:
             patch_image = get_card_asset("latch", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
-        elif sigil_img.height < config["latch_sigil_medium_max_height"]:
+        elif sigil_height < config["latch_sigil_medium_max_height"]:
             patch_image = get_card_asset("latch3", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
         else:
             patch_image = get_card_asset("latch4", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
@@ -715,7 +863,7 @@ class LatcherConditional(SigilConditional):
         patch_image.paste(latch_head, (config["left_latch_head_border"] - latch_head.width, (patch_image.height - latch_head.height) // 2), latch_head)
         latch_head = latch_head.transpose(Image.FLIP_LEFT_RIGHT)
         patch_image.paste(latch_head, (config["right_latch_head_border"], (patch_image.height - latch_head.height) // 2), latch_head)
-        return paste_sigil(patch_image, sigil_img, (config["sigil_left_border"], (patch_image.height - sigil_img.height) // 2 + 2))
+        return self._paste_wrapped(patch_image, sigil_images, config, base_game, 2)
 
     @classmethod
     def handle_sigil_entry(cls, config, sigil_entry: str):
@@ -730,10 +878,15 @@ class LatcherConditional(SigilConditional):
 
 class HintConditional(SigilConditional):
 
+    base_game_banner = False
+
     def __init__(self, config, sigil):
         super().__init__(sigil)
     
-    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
+    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False, base_game=False):
+        if base_game:
+            # A grid item like any other sigil, just in the hint color.
+            return self.sigil.getImage(color=color_map["hint_color"], base_game=True, config=config, color_map=color_map)
         sigil_img = self.sigil.getImage(color=color_map["hint_color"], shortened_format=use_shortened_format, config=config, color_map=color_map)
         patch_image = Image.new("RGBA", (sigil_img.width + config["sigil_left_border"], sigil_img.height), (0, 0, 0, 0))
         return paste_sigil(patch_image, sigil_img, (config["sigil_left_border"], 0))
@@ -758,11 +911,12 @@ class GemifyConditional(SigilConditional):
             bottom_displacement = config["gemification_sigil_bottom_displacement"]
         )
 
-    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
-        sigil_img = self.sigil.getImage(shortened_format=use_shortened_format, config=config, color_map=color_map)
-        if sigil_img.height < config["gemification_sigil_small_max_height"]:
+    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False, base_game=False):
+        sigil_images = self._wrapped_images(config, color_map, use_shortened_format, base_game)
+        sigil_height = _max_height(sigil_images)
+        if sigil_height < config["gemification_sigil_small_max_height"]:
             patch_image = get_card_asset("sigil", "extras/gemification", temple, tier, bg_modifier, config["default_tier"])
-        elif sigil_img.height < config["gemification_sigil_medium_max_height"]:
+        elif sigil_height < config["gemification_sigil_medium_max_height"]:
             patch_image = get_card_asset("sigil3", "extras/gemification", temple, tier, bg_modifier, config["default_tier"])
         else:
             patch_image = get_card_asset("sigil4", "extras/gemification", temple, tier, bg_modifier, config["default_tier"])
@@ -780,7 +934,11 @@ class GemifyConditional(SigilConditional):
         patch_image.paste(gem_image, (gem_x, gem_y), gem_image)
         
         patch_image = patch_image.resize((patch_image.width * 10, patch_image.height * 10), Image.NEAREST)
-        return paste_sigil(patch_image, sigil_img, (config["sigil_left_border"], (patch_image.height - sigil_img.height) // 2 + 2))
+        return self._paste_wrapped(patch_image, sigil_images, config, base_game, 2)
+
+    def base_game_merge_key(self):
+        """Gemified sigils only share a banner when they have the same gems."""
+        return (type(self), frozenset(self.gems))
 
     @classmethod
     def handle_sigil_entry(cls, config, sigil_entry: str):
@@ -802,7 +960,7 @@ class ArcaneConditional(SigilConditional):
             bottom_displacement = config["arcane_sigil_bottom_displacement"]
         )
 
-    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
+    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False, base_game=False):
         patch_image = get_card_asset("arcane", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
         font = ImageFont.truetype(_font_path(config), config["arcane_font_size"])
         text = config["arcane_text"]
@@ -827,7 +985,7 @@ class TribalConditional(SigilConditional):
             bottom_displacement = config["tribal_sigil_bottom_displacement"]
         )
 
-    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False):
+    def getImage(self, config, color_map, temple, tier, bg_modifier, use_shortened_format=False, base_game=False):
         patch_image = get_card_asset("tribal", "extras/conditionals", temple, tier, bg_modifier, config["default_tier"])
         font = ImageFont.truetype(_font_path(config), config["tribal_font_size"])
         text = config["tribal_text"]
@@ -844,7 +1002,27 @@ class TribalConditional(SigilConditional):
         return None
 
 
-def create_card(csv_dict, config_override=None):
+# Sigil layouts tried in order until the sigils and traits fit.
+SIGIL_LAYOUT_KEYS = ("allow_default_formatting", "allow_shortened_formatting", "allow_base_game_display")
+
+# Card tags that skip the sigil layouts above one: {tag: index in SIGIL_LAYOUT_KEYS}.
+# Layouts below it are still tried as fallbacks if they are allowed.
+FORCED_LAYOUT_TAGS = {
+    "force_shortened_format": 1,
+    "force_base_game_format": 2,
+}
+
+
+def forced_layout_index(card_tags):
+    """Return the index of the layout a card's tags force (the lowest one if several), or 0."""
+    forced_index = 0
+    for tag, index in FORCED_LAYOUT_TAGS.items():
+        if tag in card_tags and index > forced_index:
+            forced_index = index
+    return forced_index
+
+
+def create_card(csv_dict, config_override=None, formatting=None):
     # Parse the tags
     raw_tags = csv_dict.get('Tags', '')
     tags = [t.strip().lower() for t in raw_tags.split(',')] if raw_tags not in ['None', ''] else []
@@ -857,7 +1035,17 @@ def create_card(csv_dict, config_override=None):
             break
 
     # Pass the modifier to config, color map, and image loaders
-    config = config_override or load_config(csv_dict['Temple'], csv_dict['Tier'], bg_modifier)
+    if config_override is not None:
+        config = config_override
+    else:
+        config = load_config(csv_dict['Temple'], csv_dict['Tier'], bg_modifier)
+        
+    if formatting is not None:
+        formatting_config = {}
+        for key in SIGIL_LAYOUT_KEYS:
+            formatting_config[key] = bool(formatting.get(key, False))
+        config = config.copy()
+        config.update(formatting_config)
     color_map = get_color_mapping(csv_dict['Temple'], csv_dict['Tier'], bg_modifier, config)
     
     # Get sigil and trait list
@@ -935,21 +1123,29 @@ def create_card(csv_dict, config_override=None):
             except (FileNotFoundError, PermissionError):
                 pass
 
+    # A force_*_format tag skips the layouts above the one it names, and allows that one.
+    first_layout = forced_layout_index(card_tags)
+    printing_formats = []
+    for index, key in enumerate(SIGIL_LAYOUT_KEYS):
+        is_forced_layout = index == first_layout
+        is_later_enabled_layout = index > first_layout and config[key]
+        printing_formats.append(is_forced_layout or is_later_enabled_layout)
+
     success = False
     # Try default formatting
-    if config['allow_default_formatting']:
+    if printing_formats[0]:
         image_default = print_card_sigils_and_traits(config, color_map, bg_modifier, image, sigil_y, csv_dict, sigil_list, trait_list, use_shortened_format=False)
         if image_default is not None:
             image = image_default
             success = True
     # Try shortened formatting
-    if not success and config['allow_shortened_formatting']:
+    if not success and printing_formats[1]:
         image_shortened = print_card_sigils_and_traits(config, color_map, bg_modifier, image, sigil_y, csv_dict, sigil_list, trait_list, use_shortened_format=True)
         if image_shortened is not None:
             image = image_shortened
             success = True
     # Try base game formatting
-    if not success and config['allow_base_game_display']:
+    if not success and printing_formats[2]:
         image_base_game = print_base_game_card(config, color_map, bg_modifier, image, sigil_y, csv_dict, sigil_list, trait_list)
         if image_base_game is not None:
             image = image_base_game
