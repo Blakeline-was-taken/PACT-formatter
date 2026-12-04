@@ -322,6 +322,10 @@ The formatter contains three separate rendering formats to ensure content fits c
 2. **`allow_shortened_formatting`**: The first fallback. If default formatting overflows the card boundaries, this flag permits a compact rendering mode that shrinks sigils and condenses line spacing.
 3. **`allow_base_game_display`**: The final fallback. If the sigil list still overflows, this flag triggers an *Inscryption*-style layout: it drops the descriptions entirely and grids out standalone raw sigil assets horizontally across the card face.
 
+These three flags in `config.json` are only read by the CLI. The GUI ignores them, since it uses the Export panel's card options instead.
+
+**`allow_card_bottom_removal`** lets the renderer remove the bottom card line when sigils and traits need the room.
+
 ### Export Settings
 
 * **`export_sorted_by_folder`**: Automates output organization, sorting generated cards into subdirectories named after their respective temples.

@@ -74,7 +74,7 @@ def _conditional_subsections():
 
 TEMPLATE_SECTIONS = {
     "Formatting": SettingsGroup(
-        tooltip="Choose which card elements and rendering layouts are enabled.",
+        tooltip="Choose which card elements are shown and how they are styled.",
         settings={
             "write_card_metadata": True,
             "write_art_credit": True,
@@ -86,10 +86,6 @@ TEMPLATE_SECTIONS = {
             "show_conduit_sigil_indicators": True,
             "center_card_name": True,
             "traits_at_bottom": True,
-            "allow_card_bottom_removal": True,
-            "allow_default_formatting": True,
-            "allow_shortened_formatting": True,
-            "allow_base_game_display": True,
         },
         preview={
             "card_name": "Template Preview",
@@ -210,6 +206,7 @@ TEMPLATE_SECTIONS = {
             "sigil_bottom_border": 1430,
             "traitline_vertical_spacing": 6,
             "trait_vertical_spacing": 0,
+            "allow_card_bottom_removal": True,
         },
         preview={
             "flavor_text": "Sample flavor text.",
@@ -300,10 +297,7 @@ SETTING_TOOLTIPS = {
     "show_conduit_sigil_indicators": "Show conduit sigil indicators when matching art is available.",
     "center_card_name": "Center the card title instead of anchoring it at the left border.",
     "traits_at_bottom": "Pin traits to the bottom of the layout instead of stacking them under sigils.",
-    "allow_card_bottom_removal": "Allow the renderer to remove the bottom card area when needed.",
-    "allow_default_formatting": "Allow the full-size primary sigil layout.",
-    "allow_shortened_formatting": "Allow the compact sigil layout as a fallback when content overflows.",
-    "allow_base_game_display": "Allow the final fallback layout with standalone sigil icons and no descriptions.",
+    "allow_card_bottom_removal": "Allow the renderer to remove the bottom card area when sigils and traits need the room.",
     "power_center": "Shared X/Y center point for the power value or its replacement sigil, in template pixels.",
     "health_center": "Shared X/Y center point for the health value or its replacement sigil, in template pixels.",
     "left_symbol": "X/Y position of the decorative symbol at the card's bottom-left, in template pixels.",

@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from model import sigils
+from ..card_formatting import SIGIL_LAYOUT_OPTIONS, load_card_formatting, save_card_formatting
 from ..error_handling import show_error
 from ..gui_helpers import ColorPickerButton, NoWheelComboBox, open_folder, set_widget_tooltip
 from ..paths import CARDS_PATH, EXPORTS_PATH, SIGIL_EXPORT_FOLDERS, SIGIL_PATCH_FORMAT, SIGILS_PATH, TRAITS_PATH
@@ -415,12 +416,38 @@ class ExportPanel(QWidget):
     # =========================================================================
 
     def _build_card_options(self):
-        """Build the card options: sort into Temple/Tier folders."""
+        """Build the card options: sort into Temple/Tier folders, and the allowed sigil layouts."""
         self.sorted_option = QCheckBox("Sort into Temple/Tier folders")
         self.sorted_option.setChecked(True)
         self.sorted_option.setToolTip("Place exported cards in subfolders named after their temple and tier.")
         self.options_layout.addWidget(self.sorted_option)
+
+        # Sigil layouts, tried in this order until the sigils fit.
+        # Remembered between sessions and used by every card the GUI renders (not config.json).
+        layouts_label = QLabel("Sigil layouts (tried in order):")
+        layouts_label.setToolTip("Which sigil layouts cards may use. Each is tried in order until the sigils and traits fit.")
+        self.options_layout.addWidget(layouts_label)
+
+        formatting = load_card_formatting()
+        self.layout_checks = {}
+        for key, (label, tooltip) in SIGIL_LAYOUT_OPTIONS.items():
+            check = QCheckBox(label)
+            check.setToolTip(tooltip)
+            check.setChecked(formatting[key])
+            check.toggled.connect(self._card_formatting_changed)
+            self.options_layout.addWidget(check)
+            self.layout_checks[key] = check
+
         self.options_layout.addStretch()
+
+    def _card_formatting(self):
+        """Return {layout key: bool}: the sigil layouts ticked in the card options."""
+        return {key: check.isChecked() for key, check in self.layout_checks.items()}
+
+    def _card_formatting_changed(self, *_):
+        """Remember the sigil layouts straight away, and refresh previews."""
+        save_card_formatting(self._card_formatting())
+        self._preview_options_changed()
 
     def _build_item_options(self):
         """Build the sigil and trait options: export color, and for sigils, the formats to export."""
@@ -464,7 +491,7 @@ class ExportPanel(QWidget):
         if self.item_type == "Traits":
             return {"color": self.export_color}
 
-        return {}
+        return {"formatting": self._card_formatting()}
 
     def _preview_options_changed(self, *_):
         """Re-render previews after an option changed."""
@@ -1009,7 +1036,11 @@ class ExportPanel(QWidget):
     def _export_options(self):
         """Return the options of the export job, or None if they aren't valid."""
         if self.item_type == "Cards":
-            return {"sorted": self.sorted_option.isChecked(), "all_card_rows": self.cards}
+            formatting = self._card_formatting()
+            if not any(formatting.values()):
+                QMessageBox.warning(self, "No sigil layout selected", "Select at least one sigil layout.")
+                return None
+            return {"sorted": self.sorted_option.isChecked(), "all_card_rows": self.cards, "formatting": formatting}
 
         if self.item_type == "Sigils":
             formats = self._selected_formats()

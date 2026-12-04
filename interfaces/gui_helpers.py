@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from model.cards import create_card
+from .card_formatting import load_card_formatting
 from .paths import ROOT
 from .registry import EXCLUSIVE_GEM, GEM_NAMES, is_gem_name
 
@@ -135,8 +136,8 @@ def create_card_preview(
     """
     Render a sample card from individual column values.
 
-    Each keyword argument matches one cards.csv column, so previews go
-    through exactly the same renderer as real cards.
+    Each keyword argument matches one cards.csv column, so previews go through exactly the
+    same renderer as real cards, with the sigil layouts chosen in the export panel.
     """
     card_data = {
         "Card Name": card_name,
@@ -154,7 +155,7 @@ def create_card_preview(
         "Credit": credit,
         "Tags": tags,
     }
-    return create_card(card_data, config)
+    return create_card(card_data, config, formatting=load_card_formatting())
 
 
 class AspectRatioPixmapLabel(QLabel):

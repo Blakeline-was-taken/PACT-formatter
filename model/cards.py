@@ -844,7 +844,11 @@ class TribalConditional(SigilConditional):
         return None
 
 
-def create_card(csv_dict, config_override=None):
+# Sigil layouts tried in order until the sigils and traits fit.
+SIGIL_LAYOUT_KEYS = ("allow_default_formatting", "allow_shortened_formatting", "allow_base_game_display")
+
+
+def create_card(csv_dict, config_override=None, formatting=None):
     # Parse the tags
     raw_tags = csv_dict.get('Tags', '')
     tags = [t.strip().lower() for t in raw_tags.split(',')] if raw_tags not in ['None', ''] else []
@@ -857,7 +861,17 @@ def create_card(csv_dict, config_override=None):
             break
 
     # Pass the modifier to config, color map, and image loaders
-    config = config_override or load_config(csv_dict['Temple'], csv_dict['Tier'], bg_modifier)
+    if config_override is not None:
+        config = config_override
+    else:
+        config = load_config(csv_dict['Temple'], csv_dict['Tier'], bg_modifier)
+        
+    if formatting is not None:
+        formatting_config = {}
+        for key in SIGIL_LAYOUT_KEYS:
+            formatting_config[key] = bool(formatting.get(key, False))
+        config = config.copy()
+        config.update(formatting_config)
     color_map = get_color_mapping(csv_dict['Temple'], csv_dict['Tier'], bg_modifier, config)
     
     # Get sigil and trait list

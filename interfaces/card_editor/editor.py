@@ -37,6 +37,7 @@ from .data import (
     columns_for_fieldnames,
 )
 from .fields import create_card_field
+from ..card_formatting import load_card_formatting
 from ..error_handling import exception_details, log_exception, show_error
 from ..gui_helpers import (
     PREVIEW_BACKGROUND_STYLE,
@@ -580,7 +581,7 @@ class CardEditor(QWidget):
         row = self._current_row()
 
         try:
-            image = cards.create_card(row)
+            image = cards.create_card(row, formatting=load_card_formatting())
             self.preview.set_source_pixmap(QPixmap.fromImage(ImageQt(image)))
             self.preview.setToolTip(PREVIEW_TOOLTIP)
 
@@ -719,7 +720,7 @@ class CardEditor(QWidget):
         target = None
 
         try:
-            image = cards.create_card(row)
+            image = cards.create_card(row, formatting=load_card_formatting())
 
             # Use the same filenames as the export panel, so both overwrite the same file.
             filenames = card_export_filenames(self.rows, sorted_by_folder=True)

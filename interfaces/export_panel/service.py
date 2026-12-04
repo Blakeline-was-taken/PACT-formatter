@@ -162,7 +162,7 @@ def _save_image(image, destination):
 def _export_card(row, options, output_dir, filename=None):
     """Render and save one card. Returns the saved paths."""
     _validate_card_effects(row)
-    image = cards.create_card(row)
+    image = cards.create_card(row, formatting=options.get("formatting"))
 
     if filename is None:
         filename = card_export_filenames([row], options["sorted"])[0]
@@ -234,7 +234,7 @@ def render_export_preview(row, item_type, options):
     """Render one item in memory exactly as it would be exported (used for previews)."""
     if item_type == "Cards":
         _validate_card_effects(row)
-        return cards.create_card(row)
+        return cards.create_card(row, formatting=options.get("formatting"))
 
     if item_type == "Sigils":
         formats = options.get("formats", [])
