@@ -29,7 +29,10 @@ SIGIL_LAYOUT_OPTIONS = {
     ),
 }
 
-DEFAULT_CARD_FORMATTING = {key: True for key in SIGIL_LAYOUT_KEYS}
+# Every layout is allowed until the user changes it.
+DEFAULT_CARD_FORMATTING = {}
+for _key in SIGIL_LAYOUT_KEYS:
+    DEFAULT_CARD_FORMATTING[_key] = True
 
 
 def _settings():
@@ -39,7 +42,10 @@ def _settings():
 def load_card_formatting():
     """Return {layout key: bool}: the sigil layouts the GUI may use."""
     settings = _settings()
-    return {key: settings.value(f"{_SETTINGS_GROUP}/{key}", default, type=bool) for key, default in DEFAULT_CARD_FORMATTING.items()}
+    formatting = {}
+    for key, default in DEFAULT_CARD_FORMATTING.items():
+        formatting[key] = settings.value(f"{_SETTINGS_GROUP}/{key}", default, type=bool)
+    return formatting
 
 
 def save_card_formatting(formatting):

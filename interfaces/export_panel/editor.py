@@ -442,7 +442,10 @@ class ExportPanel(QWidget):
 
     def _card_formatting(self):
         """Return {layout key: bool}: the sigil layouts ticked in the card options."""
-        return {key: check.isChecked() for key, check in self.layout_checks.items()}
+        formatting = {}
+        for key, check in self.layout_checks.items():
+            formatting[key] = check.isChecked()
+        return formatting
 
     def _card_formatting_changed(self, *_):
         """Remember the sigil layouts straight away, and refresh previews."""
@@ -1037,10 +1040,21 @@ class ExportPanel(QWidget):
         """Return the options of the export job, or None if they aren't valid."""
         if self.item_type == "Cards":
             formatting = self._card_formatting()
-            if not any(formatting.values()):
+
+            layout_selected = False
+            for allowed in formatting.values():
+                if allowed:
+                    layout_selected = True
+
+            if not layout_selected:
                 QMessageBox.warning(self, "No sigil layout selected", "Select at least one sigil layout.")
                 return None
-            return {"sorted": self.sorted_option.isChecked(), "all_card_rows": self.cards, "formatting": formatting}
+
+            return {
+                "sorted": self.sorted_option.isChecked(),
+                "all_card_rows": self.cards,
+                "formatting": formatting,
+            }
 
         if self.item_type == "Sigils":
             formats = self._selected_formats()
