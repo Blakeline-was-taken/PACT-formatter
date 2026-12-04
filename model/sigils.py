@@ -38,8 +38,7 @@ def get_outline_asset(path):
     return path
 
 
-def write_description(x_offset, y_offset, starting_size, description_words, color, text_img, size_limit, shortened_format,
-            config=DEFAULT_CONFIG, color_map=None):
+def write_description(x_offset, y_offset, starting_size, description_words, color, text_img, size_limit, shortened_format, config=DEFAULT_CONFIG, color_map=None):
     description_size = config["sigil_description_font_size"]
     font = ImageFont.truetype(ROOT / "data" / "fonts" / f"{config['font']}.TTF", description_size)
     color_map = color_map or (get_color_mapping("default") if any("{color:" in word for word in description_words) else {})
@@ -170,7 +169,7 @@ class Sigil:
 
         heavyweight_font = ImageFont.truetype(font_path, name_size)
         text_img = Image.new("RGBA", (description_space, name_size), (0, 0, 0, 0))
-        sigil_name = self.display_name + (":" if shortened_format and self.display_name else "")
+        sigil_name = self.display_name + (": " if shortened_format and self.display_name else "")
         size, _, text_img = draw_rich_text(text_img, sigil_name, heavyweight_font, (0, 0), color, color_map, config)
         if shortened_format:
             # Draw sigil using shortened formatting
